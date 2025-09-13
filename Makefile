@@ -22,5 +22,5 @@ clean:
 .PHONY: dist
 dist: build
 	@mkdir -p $(DIST_DIR)
-	@cp doorstop_config.ini $(RELEASE_DIR)/doorstop.dll $(DIST_DIR)/
+	@cp doorstop_config.ini $(RELEASE_DIR)/src/doorstop.dll $(DIST_DIR)/
 	@bsdtar -caf $(BUILD_DIR)/doorstop.zip -C $(DIST_DIR) `ls $(DIST_DIR)`
