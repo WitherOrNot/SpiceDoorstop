@@ -8,6 +8,9 @@ typedef struct {
     BOOL subst_enabled;
     char *subst_root;
     BOOL avspatch_enabled;
+    BOOL debug_enable;
+    BOOL debug_suspend;
+    wchar_t *debug_address;
 } config;
 
 extern config cfg;

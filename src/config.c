@@ -47,6 +47,10 @@ void load_config() {
     free(target_root);
 
     cfg.avspatch_enabled = get_ini_bool(path, L"General", L"avspatch_enabled", FALSE);
+
+    cfg.debug_enable = get_ini_bool(path, L"General", L"debug_enable", FALSE);
+    cfg.debug_suspend = get_ini_bool(path, L"General", L"debug_suspend", FALSE);
+    cfg.debug_address = get_ini_string(path, L"General", L"debug_address", NULL);
 }
 
 void init_config_defaults() {

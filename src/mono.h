@@ -58,6 +58,7 @@ typedef enum {
 
 void* (*mono_debug_init)(MonoDebugFormat format);
 void* (*mono_debug_domain_create)(void* domain);
+UINT32 (*mono_debug_enabled)();
 
 /**
 * \brief Loads Mono C API function pointers so that the above definitions can be called.
@@ -96,6 +97,7 @@ void load_mono_functions(HMODULE mono_lib) {
     GET_MONO_PROC(mono_jit_parse_options);
     GET_MONO_PROC(mono_debug_init);
     GET_MONO_PROC(mono_debug_domain_create);
+    GET_MONO_PROC(mono_debug_enabled);
 
 #undef GET_MONO_PROC
 }

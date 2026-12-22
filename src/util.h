@@ -1,6 +1,8 @@
 #pragma once
 
 #include <windows.h>
+#include <stdbool.h>
+#include <stdlib.h>
 
 wchar_t *widen(const char *str);
 

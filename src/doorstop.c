@@ -11,18 +11,81 @@
 #include "avspatch.h"
 #include "config.h"
 
-static LoadLibraryW_t *execexe_LoadLibraryW_orig;
-static ReplacePathA_t *execexe_ReplacePathA_orig;
+#define MONO_DEBUG_ARG_START "--debugger-agent=transport=dt_socket,server=y,address="
+#define MONO_DEBUG_NO_SUSPEND_NET35 ",suspend=n,defer=y"
 
 static void *(*mono_jit_init_version_orig)(const char *, const char *);
-
-static void doorstop_invoke(void *domain);
-
 static void *mono_jit_init_version_hook(const char *root_domain_name, const char *runtime_version);
 
+static void (*mono_jit_parse_options_orig)(int, const char**);
+static void mono_jit_parse_options_hook(int argc, const char** argv);
+
+static void *(*mono_debug_init_orig)(const char *, const char *);
+static void *mono_debug_init_hook(MonoDebugFormat format);
+
+static ReplacePathA_t *execexe_ReplacePathA_orig;
+static void execexe_ReplacePathA_hook(const char *target_path, const char *source_path);
+
+static LoadLibraryW_t *execexe_LoadLibraryW_orig;
 static HMODULE execexe_LoadLibraryW_hook(LPCWSTR lpLibFileName);
 
+static void doorstop_invoke(void *domain);
 static BOOL init();
+
+static bool mono_debug_init_called;
+
+static void mono_jit_parse_options_hook(int argc, const char** argv) {
+    char* debug_options = getenv(TEXT("DNSPY_UNITY_DBG2"));
+    if (debug_options) {
+        cfg.debug_enable = TRUE;
+    }
+
+    if (cfg.debug_enable) {
+        log_info("configuring mono debug server\n");
+
+        int size = argc + 1;
+        const char** new_argv = calloc(size, sizeof(char*));
+        memcpy(new_argv, argv, argc * sizeof(char*));
+
+        //check if debug options are already set by env variable, if not, build it from config
+        if (!debug_options) {
+            size_t debug_args_len = strlen(MONO_DEBUG_ARG_START) +
+                                    wcslen(cfg.debug_address);
+            if (!cfg.debug_suspend) {
+                debug_args_len += strlen(MONO_DEBUG_NO_SUSPEND_NET35);
+            }
+
+            debug_options = calloc(debug_args_len + 1, sizeof(wchar_t));
+            strcat(debug_options, MONO_DEBUG_ARG_START);
+
+            char* temp_address = narrow(cfg.debug_address);
+            strcat(debug_options, temp_address);
+            free(temp_address);
+
+            if (!cfg.debug_suspend) {
+                strcat(debug_options, MONO_DEBUG_NO_SUSPEND_NET35);
+            }
+            log_info("debug options from config: %s\n", debug_options);
+        } else
+            log_info("debug options from env DNSPY_UNITY_DBG2: %s\n",
+                    debug_options);
+
+        new_argv[argc] = debug_options;
+        /*
+        log_info("Unity: mono_jit_parse_options argc: %d\n", size);
+        log_info("Unity: mono_jit_parse_options argv:\n");
+        for (int i = 0; i < size; i++) {
+            log_info("  %d: %s\n", i, new_argv[i]);
+        }
+        log_info("\n");
+        */
+        mono_jit_parse_options(size, new_argv);
+        free(debug_options);
+        free(new_argv);
+    } else {
+        mono_jit_parse_options(argc, argv);
+    }
+}
 
 static void *mono_jit_init_version_hook(const char *root_domain_name, const char *runtime_version) {
     log_info("starting mono domain \"%s\"", root_domain_name);
@@ -30,10 +93,29 @@ static void *mono_jit_init_version_hook(const char *root_domain_name, const char
     LPWSTR assembly_rootdir = widen(mono_assembly_getrootdir());
     SetEnvironmentVariableW(L"DOORSTOP_DLL_SEARCH_DIRS", assembly_rootdir);
     free(assembly_rootdir);
+    
+    mono_jit_parse_options_hook(0, NULL);
+    
+    bool debugger_already_enabled = mono_debug_init_called;
+    if (mono_debug_enabled) {
+        debugger_already_enabled |= mono_debug_enabled();
+    }
+
+    if (!debugger_already_enabled) {
+        log_info("detected mono debugger is not initialized; initialized it\n");
+        mono_debug_init(MONO_DEBUG_FORMAT_MONO);
+    }
 
     void *domain = mono_jit_init_version_orig(root_domain_name, runtime_version);
 
     doorstop_invoke(domain);
+    return domain;
+}
+
+static void *mono_debug_init_hook(MonoDebugFormat format) {
+    log_info("start mono debug init with format %d\n",format);
+    mono_debug_init_called = true;
+    void* domain = mono_debug_init(format);
     return domain;
 }
 
@@ -173,7 +255,10 @@ static HMODULE execexe_LoadLibraryW_hook(LPCWSTR lpLibFileName) {
         return module;
 
     FARPROC mono_jit_init_version_proc = execexe_GetProcAddress(module, "mono_jit_init_version");
-    if (mono_jit_init_version_proc) {
+    FARPROC mono_jit_parse_options_proc = execexe_GetProcAddress(module, "mono_jit_parse_options");
+    FARPROC mono_debug_init_proc = execexe_GetProcAddress(module, "mono_debug_init");
+    
+    if (mono_jit_init_version_proc && mono_jit_parse_options_proc && mono_debug_init_proc) {
         hook_init = TRUE;
 
         load_mono_functions(module);
@@ -190,6 +275,10 @@ static HMODULE execexe_LoadLibraryW_hook(LPCWSTR lpLibFileName) {
 
         hook_trampoline(mono_jit_init_version_proc, &mono_jit_init_version_hook,
                         (LPVOID *) &mono_jit_init_version_orig);
+        hook_trampoline(mono_jit_parse_options_proc, &mono_jit_parse_options_hook,
+                        (LPVOID *) &mono_jit_parse_options_orig);
+        hook_trampoline(mono_debug_init_proc, &mono_debug_init_hook,
+                        (LPVOID *) &mono_debug_init_orig);
     }
 
     return module;
