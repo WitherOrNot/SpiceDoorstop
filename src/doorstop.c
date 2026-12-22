@@ -20,7 +20,7 @@ static void *mono_jit_init_version_hook(const char *root_domain_name, const char
 static void (*mono_jit_parse_options_orig)(int, const char**);
 static void mono_jit_parse_options_hook(int argc, const char** argv);
 
-static void *(*mono_debug_init_orig)(const char *, const char *);
+static void *(*mono_debug_init_orig)(MonoDebugFormat format);
 static void *mono_debug_init_hook(MonoDebugFormat format);
 
 static ReplacePathA_t *execexe_ReplacePathA_orig;
@@ -79,11 +79,11 @@ static void mono_jit_parse_options_hook(int argc, const char** argv) {
         }
         log_info("\n");
         */
-        mono_jit_parse_options(size, new_argv);
+        mono_jit_parse_options_orig(size, new_argv);
         free(debug_options);
         free(new_argv);
     } else {
-        mono_jit_parse_options(argc, argv);
+        mono_jit_parse_options_orig(argc, argv);
     }
 }
 
@@ -103,7 +103,7 @@ static void *mono_jit_init_version_hook(const char *root_domain_name, const char
 
     if (!debugger_already_enabled) {
         log_info("detected mono debugger is not initialized; initialized it\n");
-        mono_debug_init(MONO_DEBUG_FORMAT_MONO);
+        mono_debug_init_hook(MONO_DEBUG_FORMAT_MONO);
     }
 
     void *domain = mono_jit_init_version_orig(root_domain_name, runtime_version);
@@ -115,7 +115,7 @@ static void *mono_jit_init_version_hook(const char *root_domain_name, const char
 static void *mono_debug_init_hook(MonoDebugFormat format) {
     log_info("start mono debug init with format %d\n",format);
     mono_debug_init_called = true;
-    void* domain = mono_debug_init(format);
+    void* domain = mono_debug_init_orig(format);
     return domain;
 }
 
